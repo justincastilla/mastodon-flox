@@ -22,11 +22,12 @@ nodejs.version = "24.22.2" # .nvmrc says 24.19, but upstream's production image 
 # bundler ships with ruby_4_0 (Gemfile.lock BUNDLED WITH 4.0.18 — bundler self-upgrades into GEM_HOME if needed)
 
 # --- Datastores (both hard runtime deps; wired as [services.*] below) ---
-# 2026-11-23: `flox list` failed ("constraints for group 'toplevel' are too tight") with
-# ruby_4_0@4.0.10 + postgresql_14 in one group: PostgreSQL 14 is EOL (Nov 2026) and is absent
-# from catalog pages new enough for Ruby 4.0.10. Its own group keeps 14.x resolvable; the pg gem
-# links its libpq across groups (stable C ABI). Follow-up: upgrade to PostgreSQL 16/17.
-postgresql.pkg-path = "postgresql_14" # docker-compose.yml db image postgres:14-alpine · also builds the pg gem (Gemfile pg ~> 1.5)
+# PostgreSQL 17, ahead of upstream (docker-compose.yml and CI still use postgres:14): 14 reached
+# end of life in Nov 2026. Moved 2026-11-30; existing 14 clusters need a dump and restore, see
+# README "Upgrading from PostgreSQL 14". Kept in its own group (since 2026-11-23, when 14 stopped
+# resolving next to Ruby 4.0.10) so the database server can move independently of the toolchain;
+# the pg gem links libpq across groups (stable C ABI).
+postgresql.pkg-path = "postgresql_17" # also builds the pg gem (Gemfile pg ~> 1.5)
 postgresql.pkg-group = "postgresql"
 postgresql.outputs = [
   "out",
@@ -100,6 +101,13 @@ on-activate = '''
   if [ ! -d "$PGDATA" ]; then
     echo "→ initializing PostgreSQL cluster (one time)" >&2
     initdb -D "$PGDATA" --username="$DB_USER" --auth=trust --no-locale --encoding=UTF8 >/dev/null
+  fi
+
+  # A data directory from another PostgreSQL major version can't be started by this one.
+  PG_MAJOR="$(postgres -V | awk '{print $3}' | cut -d. -f1)"
+  if [ -f "$PGDATA/PG_VERSION" ] && [ "$(cat "$PGDATA/PG_VERSION")" != "$PG_MAJOR" ]; then
+    echo "⚠ $PGDATA holds a PostgreSQL $(cat "$PGDATA/PG_VERSION") cluster but this environment runs PostgreSQL $PG_MAJOR." >&2
+    echo "  The postgres service will not start until it is migrated. See README.md (Upgrading from PostgreSQL 14)." >&2
   fi
 
   # --- Redis state under the cache ---
@@ -188,7 +196,7 @@ command = '''
 '''
 
 [options]
-# x86_64-darwin excluded: ruby_4_0@4.0.10, nodejs_24@24.22.2, postgresql_14@14.24, redis,
+# x86_64-darwin excluded: ruby_4_0@4.0.10, nodejs_24@24.22.2, postgresql_17, redis,
 # vips, ffmpeg, icu, libidn, openssl and gcc all lack an x86_64-darwin build (confirmed via `flox show`),
 # so the environment cannot activate on Intel macOS regardless.
 systems = ["x86_64-linux", "aarch64-linux", "aarch64-darwin"]
