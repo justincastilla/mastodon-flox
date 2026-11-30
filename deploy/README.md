@@ -14,7 +14,8 @@ deploy/
 │   └── floxtodon.service   systemd unit: one `flox activate --start-services`
 ├── provision.sh    one-time VM setup: swap, Flox, app user, checkout, systemd
 ├── configure.sh    one-time: writes .env.production with secrets generated on the VM
-└── deploy.sh       every deploy: pull, build assets, restart
+├── deploy.sh       every deploy: pull, build assets, restart
+└── upgrade-postgres.sh   one-time: PostgreSQL 14 → 17 by dump and restore
 ```
 
 ## How it runs
@@ -29,7 +30,7 @@ systemd ─▶ flox activate -d deploy/server --start-services
               └── caddy      (:80/:443 → streaming / static files / puma)
 ```
 
-The production environment pins the same Ruby 4.0.10 and Node 24.22.2 as development.
+The production environment pins the same Ruby 4.0.10, Node 24.22.2 and PostgreSQL 17 as development.
 Persistent state lives in `/var/lib/floxtodon`, outside the checkout. Secrets live in
 `.env.production` (mode 600, git-ignored), which is generated on the server.
 
@@ -83,6 +84,36 @@ gcloud compute ssh floxtodon --zone us-west1-c -- 'sudo bash /home/mastodon/live
 gcloud compute ssh floxtodon --zone us-west1-c -- 'sudo -u mastodon flox services status -d /home/mastodon/live/deploy/server'
 gcloud compute ssh floxtodon --zone us-west1-c -- 'sudo -u mastodon flox services logs -d /home/mastodon/live/deploy/server --follow web'
 ```
+
+## Upgrading PostgreSQL
+
+PostgreSQL 14 reached end of life in November 2026, so the environment moved to 17. A
+cluster's data directory only works with the major version that created it, so the
+move is a dump and restore. `upgrade-postgres.sh` does it in one pass, and you run it
+**instead of** `deploy.sh` for the deploy that brings in PostgreSQL 17:
+
+1. Stops floxtodon and starts PostgreSQL 14 on its own.
+2. Dumps `mastodon_production` to `/var/lib/floxtodon/backups/` and records row counts.
+3. Moves the 14 data directory aside to `/var/lib/floxtodon/postgres-14-<timestamp>`, then pulls.
+4. Starts PostgreSQL 17 (the activation hook runs `initdb`), restores, runs `ANALYZE`, and
+   checks the row counts match.
+5. Runs `deploy.sh`, which installs dependencies, builds assets and restarts everything.
+
+If anything fails before step 3, it restarts the site on PostgreSQL 14 untouched. The
+server's checkout doesn't have the script until it pulls, so copy it from `origin/main`
+and run it detached:
+
+```sh
+gcloud compute ssh floxtodon --zone us-west1-c -- 'sudo -u mastodon git -C /home/mastodon/live fetch -q &&
+  sudo -u mastodon git -C /home/mastodon/live show origin/main:deploy/upgrade-postgres.sh | sudo tee /root/upgrade-postgres.sh >/dev/null &&
+  sudo bash -c "nohup bash /root/upgrade-postgres.sh > /root/upgrade-postgres.log 2>&1 &"'
+gcloud compute ssh floxtodon --zone us-west1-c -- 'sudo tail -f /root/upgrade-postgres.log'
+```
+
+**Rolling back** after step 3: stop floxtodon, move `/var/lib/floxtodon/postgres` aside,
+move the `postgres-14-<timestamp>` directory back to `postgres`, check out the previous
+commit (or revert the change on `main`), and run `deploy.sh`. Once the site has run well
+on 17 for a while, delete the old cluster and the dump.
 
 ## Sizing
 

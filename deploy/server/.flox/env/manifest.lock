@@ -47,7 +47,7 @@
         "pkg-path": "pkg-config"
       },
       "postgresql": {
-        "pkg-path": "postgresql_14",
+        "pkg-path": "postgresql_17",
         "pkg-group": "postgresql",
         "outputs": [
           "out",
@@ -87,7 +87,7 @@
       "WEB_CONCURRENCY": "1"
     },
     "hook": {
-      "on-activate": "  # The Mastodon checkout is two levels up from deploy/server.\n  export MASTODON_ROOT=\"$(cd \"$FLOX_ENV_PROJECT/../..\" && pwd)\"\n\n  # Gems in the env cache, production groups only.\n  # One gem directory per Ruby version: native extensions (openssl, pg, nokogiri, ...)\n  # link against the exact libruby, so a Ruby upgrade must rebuild them rather than\n  # reuse gems compiled for the old build (\"linked to incompatible libruby\").\n  FLOX_RUBY_VERSION=\"$(ruby -e 'print RUBY_VERSION')\"\n  export GEM_HOME=\"$FLOX_ENV_CACHE/bundle/$FLOX_RUBY_VERSION\"\n  export BUNDLE_PATH=\"$FLOX_ENV_CACHE/bundle/$FLOX_RUBY_VERSION\"\n  export BUNDLE_GEMFILE=\"$MASTODON_ROOT/Gemfile\"\n  export BUNDLE_DEPLOYMENT=true\n  export BUNDLE_WITHOUT=\"development:test\"\n  export PATH=\"$GEM_HOME/bin:$PATH\"\n\n  # Yarn at the exact packageManager version, via corepack.\n  export COREPACK_HOME=\"$FLOX_ENV_CACHE/corepack\"\n  export COREPACK_ENABLE_DOWNLOAD_PROMPT=0\n  mkdir -p \"$COREPACK_HOME\" \"$FLOX_ENV_CACHE/node-bin\"\n  corepack enable --install-directory \"$FLOX_ENV_CACHE/node-bin\" yarn\n  export PATH=\"$FLOX_ENV_CACHE/node-bin:$PATH\"\n\n  # Caddy keeps its certificates under DATA_DIR so they survive redeploys.\n  export XDG_DATA_HOME=\"$DATA_DIR/caddy-data\"\n  export XDG_CONFIG_HOME=\"$DATA_DIR/caddy-config\"\n\n  # Persistent state directories and one-time database cluster.\n  export PGDATA=\"$DATA_DIR/postgres\"\n  mkdir -p \"$DB_HOST\" \"$DATA_DIR/redis\" \"$XDG_DATA_HOME\" \"$XDG_CONFIG_HOME\"\n  if [ ! -d \"$PGDATA\" ]; then\n    echo \"→ initializing PostgreSQL cluster (one time)\" >&2\n    initdb -D \"$PGDATA\" --username=\"$DB_USER\" --auth-local=peer --auth-host=scram-sha-256 \\\n      --no-locale --encoding=UTF8 >/dev/null\n  fi\n\n  # Dependencies — idempotent, fast when nothing changed.\n  (cd \"$MASTODON_ROOT\" && { bundle check >/dev/null 2>&1 || bundle install --quiet; })\n  (cd \"$MASTODON_ROOT\" && { [ -d node_modules ] && [ ! yarn.lock -nt node_modules ] || yarn install --immutable; })\n"
+      "on-activate": "  # The Mastodon checkout is two levels up from deploy/server.\n  export MASTODON_ROOT=\"$(cd \"$FLOX_ENV_PROJECT/../..\" && pwd)\"\n\n  # Gems in the env cache, production groups only.\n  # One gem directory per Ruby version: native extensions (openssl, pg, nokogiri, ...)\n  # link against the exact libruby, so a Ruby upgrade must rebuild them rather than\n  # reuse gems compiled for the old build (\"linked to incompatible libruby\").\n  FLOX_RUBY_VERSION=\"$(ruby -e 'print RUBY_VERSION')\"\n  export GEM_HOME=\"$FLOX_ENV_CACHE/bundle/$FLOX_RUBY_VERSION\"\n  export BUNDLE_PATH=\"$FLOX_ENV_CACHE/bundle/$FLOX_RUBY_VERSION\"\n  export BUNDLE_GEMFILE=\"$MASTODON_ROOT/Gemfile\"\n  export BUNDLE_DEPLOYMENT=true\n  export BUNDLE_WITHOUT=\"development:test\"\n  export PATH=\"$GEM_HOME/bin:$PATH\"\n\n  # Yarn at the exact packageManager version, via corepack.\n  export COREPACK_HOME=\"$FLOX_ENV_CACHE/corepack\"\n  export COREPACK_ENABLE_DOWNLOAD_PROMPT=0\n  mkdir -p \"$COREPACK_HOME\" \"$FLOX_ENV_CACHE/node-bin\"\n  corepack enable --install-directory \"$FLOX_ENV_CACHE/node-bin\" yarn\n  export PATH=\"$FLOX_ENV_CACHE/node-bin:$PATH\"\n\n  # Caddy keeps its certificates under DATA_DIR so they survive redeploys.\n  export XDG_DATA_HOME=\"$DATA_DIR/caddy-data\"\n  export XDG_CONFIG_HOME=\"$DATA_DIR/caddy-config\"\n\n  # Persistent state directories and one-time database cluster.\n  export PGDATA=\"$DATA_DIR/postgres\"\n  mkdir -p \"$DB_HOST\" \"$DATA_DIR/redis\" \"$XDG_DATA_HOME\" \"$XDG_CONFIG_HOME\"\n  if [ ! -d \"$PGDATA\" ]; then\n    echo \"→ initializing PostgreSQL cluster (one time)\" >&2\n    initdb -D \"$PGDATA\" --username=\"$DB_USER\" --auth-local=peer --auth-host=scram-sha-256 \\\n      --no-locale --encoding=UTF8 >/dev/null\n  fi\n\n  # A data directory from another PostgreSQL major version can't be started by this one.\n  PG_MAJOR=\"$(postgres -V | awk '{print $3}' | cut -d. -f1)\"\n  if [ -f \"$PGDATA/PG_VERSION\" ] && [ \"$(cat \"$PGDATA/PG_VERSION\")\" != \"$PG_MAJOR\" ]; then\n    echo \"⚠ $PGDATA holds a PostgreSQL $(cat \"$PGDATA/PG_VERSION\") cluster but this environment runs PostgreSQL $PG_MAJOR.\" >&2\n    echo \"  The postgres service will not start until it is migrated. See deploy/README.md (Upgrading PostgreSQL).\" >&2\n  fi\n\n  # Dependencies — idempotent, fast when nothing changed.\n  (cd \"$MASTODON_ROOT\" && { bundle check >/dev/null 2>&1 || bundle install --quiet; })\n  (cd \"$MASTODON_ROOT\" && { [ -d node_modules ] && [ ! yarn.lock -nt node_modules ] || yarn install --immutable; })\n"
     },
     "options": {
       "systems": [
@@ -129,80 +129,78 @@
   },
   "packages": [
     {
-      "attr_path": "postgresql_14",
+      "attr_path": "postgresql_17",
       "broken": false,
-      "derivation": "/nix/store/rhd0bj888v8vwapsm0xjv8vyiq7rkfjj-postgresql-14.25.drv",
+      "derivation": "/nix/store/nqscdkiwfds3g0yij2bfa8hnlxzbwkv1-postgresql-17.12.drv",
       "description": "Powerful, open source object-relational database system",
       "install_id": "postgresql",
       "license": "PostgreSQL",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=d4f25a3e562008648d45bcf2d70bcc7422cad84e",
-      "name": "postgresql-14.25",
-      "pname": "postgresql_14",
-      "rev": "d4f25a3e562008648d45bcf2d70bcc7422cad84e",
-      "rev_count": 1117658,
-      "rev_date": "2026-11-11T08:42:49Z",
-      "scrape_date": "2026-11-13T06:21:03.373183Z",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=e713fda5ec9fad59317d86214b1ee646a11896ea",
+      "name": "postgresql-17.12",
+      "pname": "postgresql_17",
+      "rev": "e713fda5ec9fad59317d86214b1ee646a11896ea",
+      "rev_count": 1132319,
+      "rev_date": "2026-11-29T00:24:59Z",
+      "scrape_date": "2026-11-30T06:21:12.397270Z",
       "stabilities": [
-        "unstable",
-        "staging"
+        "unstable"
       ],
       "unfree": false,
-      "version": "14.25",
+      "version": "17.12",
       "outputs_to_install": [
         "man",
         "out"
       ],
       "outputs": {
-        "debug": "/nix/store/z47mf361dm0va11z9l8hkbdar34sd1qc-postgresql-14.25-debug",
-        "dev": "/nix/store/wz489lj9b1qdaja4x00brkafbjmv2k0i-postgresql-14.25-dev",
-        "doc": "/nix/store/ik8n88b5ymy02s220mycj7bvbfm46f9p-postgresql-14.25-doc",
-        "jit": "/nix/store/yyckaswpd27v5d7qryzyfffmxwl0hmxk-postgresql-14.25-jit",
-        "lib": "/nix/store/pd17nsf5jar7fwi3xafq0hhj06s1i7sr-postgresql-14.25-lib",
-        "man": "/nix/store/aadviix1pbx0dyn605fnckv500qrafx8-postgresql-14.25-man",
-        "out": "/nix/store/clxj3ybxas3zinlyy0kj3lj7k0i7mwqy-postgresql-14.25",
-        "plperl": "/nix/store/n02k36s86dkndx8fah624d2ngqmhbsj3-postgresql-14.25-plperl",
-        "plpython3": "/nix/store/6fabzmbyfnza09c4ghrx8d5757znr0s1-postgresql-14.25-plpython3",
-        "pltcl": "/nix/store/cqmmf77dxbww1sbic4i3p36bagngx3bs-postgresql-14.25-pltcl"
+        "debug": "/nix/store/zancdv197bdgm8lp6kmd95861m4fgzrp-postgresql-17.12-debug",
+        "dev": "/nix/store/1cn0mmbiqd6iqvh360pknypw35slsxwz-postgresql-17.12-dev",
+        "doc": "/nix/store/rnyjpvv0y7szd94azlf2cb3pmcpmih78-postgresql-17.12-doc",
+        "jit": "/nix/store/yx429w580gbv86iy3vr852ir6r5a8aps-postgresql-17.12-jit",
+        "lib": "/nix/store/7xq8yld6p8qjk1wccgaaykxhfc3lcq15-postgresql-17.12-lib",
+        "man": "/nix/store/4wh6as028fcb9178rwrm0rw2158ppng6-postgresql-17.12-man",
+        "out": "/nix/store/h0sa5nfvmqh8s88g2ygx4cmmsgap7xwq-postgresql-17.12",
+        "plperl": "/nix/store/chlc7f0cp4xj1k9hrgr9wfd2cg7b3rga-postgresql-17.12-plperl",
+        "plpython3": "/nix/store/zq77cjr3ld1adrxiankrdwd8kkffvs2s-postgresql-17.12-plpython3",
+        "pltcl": "/nix/store/r9qsm1nfzfwma7s2vaps3cv3kzsimq7k-postgresql-17.12-pltcl"
       },
       "system": "aarch64-linux",
       "group": "postgresql",
       "priority": 5
     },
     {
-      "attr_path": "postgresql_14",
+      "attr_path": "postgresql_17",
       "broken": false,
-      "derivation": "/nix/store/9idxnvix2l9vzknhszlfdzr2a2qqs9jf-postgresql-14.25.drv",
+      "derivation": "/nix/store/ws89xwa4f2a3zaqnx4d31w9ffwvj5bc0-postgresql-17.12.drv",
       "description": "Powerful, open source object-relational database system",
       "install_id": "postgresql",
       "license": "PostgreSQL",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=d4f25a3e562008648d45bcf2d70bcc7422cad84e",
-      "name": "postgresql-14.25",
-      "pname": "postgresql_14",
-      "rev": "d4f25a3e562008648d45bcf2d70bcc7422cad84e",
-      "rev_count": 1117658,
-      "rev_date": "2026-11-11T08:42:49Z",
-      "scrape_date": "2026-11-13T06:52:55.557179Z",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=e713fda5ec9fad59317d86214b1ee646a11896ea",
+      "name": "postgresql-17.12",
+      "pname": "postgresql_17",
+      "rev": "e713fda5ec9fad59317d86214b1ee646a11896ea",
+      "rev_count": 1132319,
+      "rev_date": "2026-11-29T00:24:59Z",
+      "scrape_date": "2026-11-30T06:54:37.927828Z",
       "stabilities": [
-        "unstable",
-        "staging"
+        "unstable"
       ],
       "unfree": false,
-      "version": "14.25",
+      "version": "17.12",
       "outputs_to_install": [
         "man",
         "out"
       ],
       "outputs": {
-        "debug": "/nix/store/sififwx0ida3z86hlj924jkm44mq1sdf-postgresql-14.25-debug",
-        "dev": "/nix/store/a1n9ycymk5iq9c37727mz6gyrfkh4z2y-postgresql-14.25-dev",
-        "doc": "/nix/store/qzigfznyjzwnd915yq85pvfqmasjqjwb-postgresql-14.25-doc",
-        "jit": "/nix/store/08a93d77i8ak6ig7hi97wxwip9m5azn6-postgresql-14.25-jit",
-        "lib": "/nix/store/9v45lbiq6mh366dl03nrmh8l86bwll9y-postgresql-14.25-lib",
-        "man": "/nix/store/hvi7y38q9gvxfv643p9q6q17q0ljm4vy-postgresql-14.25-man",
-        "out": "/nix/store/f2c690jhxcridmc3f6bclli66zw0l5qr-postgresql-14.25",
-        "plperl": "/nix/store/3ijvdq03a5ky4mncd28f9a9an5pzqlv4-postgresql-14.25-plperl",
-        "plpython3": "/nix/store/n4lswgzyp109xlaw9775m48ka30lg708-postgresql-14.25-plpython3",
-        "pltcl": "/nix/store/in2v2k5zdglhp58lh97w36zm651lrxiz-postgresql-14.25-pltcl"
+        "debug": "/nix/store/3970yf74khm8bc9qs1473j7yaj3wx5qh-postgresql-17.12-debug",
+        "dev": "/nix/store/8k91ashclgh20rmm102f90m1rp3xdl16-postgresql-17.12-dev",
+        "doc": "/nix/store/rqywwandcxzcj10p2wc2yjmm9wcw01aq-postgresql-17.12-doc",
+        "jit": "/nix/store/ik6gyq8w2c2q6fglvr0y769ab5lgi90z-postgresql-17.12-jit",
+        "lib": "/nix/store/a2wlw7w4585p7y2mvxdcclgwxv1avdh6-postgresql-17.12-lib",
+        "man": "/nix/store/5wx5inz59japjc96202cl3q5x6xjbanz-postgresql-17.12-man",
+        "out": "/nix/store/h9l8gjf4qp5rz73f973d0zjqi10wm5dj-postgresql-17.12",
+        "plperl": "/nix/store/4s2rlrjzx0sh8la8ydr6vaz036b6p4k3-postgresql-17.12-plperl",
+        "plpython3": "/nix/store/shqj5x2ihqbh98akirr67mcn6mxh9j46-postgresql-17.12-plpython3",
+        "pltcl": "/nix/store/2rlh6gslrn3vlg1d4m1ffdlicbi12yqi-postgresql-17.12-pltcl"
       },
       "system": "x86_64-linux",
       "group": "postgresql",

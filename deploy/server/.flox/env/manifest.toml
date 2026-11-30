@@ -18,11 +18,12 @@ nodejs.pkg-path = "nodejs_24"
 nodejs.version = "24.22.2" # latest 24.x, like upstream's node:24 image (Node security fixes; .nvmrc lags at 24.19)
 
 # --- Datastores ---
-# 2026-11-23: `flox list` failed ("constraints for group 'toplevel' are too tight") with
-# ruby_4_0@4.0.10 + postgresql_14 in one group: PostgreSQL 14 is EOL (Nov 2026) and is absent
-# from catalog pages new enough for Ruby 4.0.10. Its own group keeps 14.x resolvable; the pg gem
-# links its libpq across groups (stable C ABI). Follow-up: upgrade to PostgreSQL 16/17.
-postgresql.pkg-path = "postgresql_14" # docker-compose.yml postgres:14
+# PostgreSQL 17, ahead of upstream (docker-compose.yml and CI still use postgres:14): 14 reached
+# end of life in Nov 2026. Moved 2026-11-30; existing 14 clusters need a dump and restore, see
+# deploy/README.md "Upgrading PostgreSQL". Kept in its own group (since 2026-11-23, when 14 stopped
+# resolving next to Ruby 4.0.10) so the database server can move independently of the toolchain;
+# the pg gem links libpq across groups (stable C ABI).
+postgresql.pkg-path = "postgresql_17" # same major as development
 postgresql.pkg-group = "postgresql"
 postgresql.outputs = [
   "out",
@@ -103,6 +104,13 @@ on-activate = '''
     echo "→ initializing PostgreSQL cluster (one time)" >&2
     initdb -D "$PGDATA" --username="$DB_USER" --auth-local=peer --auth-host=scram-sha-256 \
       --no-locale --encoding=UTF8 >/dev/null
+  fi
+
+  # A data directory from another PostgreSQL major version can't be started by this one.
+  PG_MAJOR="$(postgres -V | awk '{print $3}' | cut -d. -f1)"
+  if [ -f "$PGDATA/PG_VERSION" ] && [ "$(cat "$PGDATA/PG_VERSION")" != "$PG_MAJOR" ]; then
+    echo "⚠ $PGDATA holds a PostgreSQL $(cat "$PGDATA/PG_VERSION") cluster but this environment runs PostgreSQL $PG_MAJOR." >&2
+    echo "  The postgres service will not start until it is migrated. See deploy/README.md (Upgrading PostgreSQL)." >&2
   fi
 
   # Dependencies — idempotent, fast when nothing changed.

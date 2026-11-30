@@ -92,7 +92,7 @@ The first activation installs gems and node packages and creates a local Postgre
 | Ruby                                          | 4.0.10                | `.ruby-version`                               |
 | Node.js                                       | 24.22.2               | latest 24.x (`.nvmrc` lags at 24.19)          |
 | Yarn                                          | 4.18.1                | `packageManager` in `package.json` (corepack) |
-| PostgreSQL                                    | 14                    | `docker-compose.yml`                          |
+| PostgreSQL                                    | 17                    | ahead of `docker-compose.yml` (14, now EOL)   |
 | Redis                                         | 8 (see note below)    | `docker-compose.yml`                          |
 | libvips, FFmpeg, ICU, libidn, OpenSSL, `file` | from the Flox catalog | `Dockerfile`, `Aptfile`, `Gemfile`            |
 
@@ -104,7 +104,7 @@ Flox installs system-level tools. Bundler and Yarn still own the Ruby and JavaSc
 
 | Service     | What it runs                                             | Address                  |
 | ----------- | -------------------------------------------------------- | ------------------------ |
-| `postgres`  | PostgreSQL 14, unix socket only                          | `/tmp/mastodon-postgres` |
+| `postgres`  | PostgreSQL 17, unix socket only                          | `/tmp/mastodon-postgres` |
 | `redis`     | Redis                                                    | `localhost:6379`         |
 | `web`       | Puma (Rails). Runs `rails db:prepare` first, then serves | <http://localhost:3000>  |
 | `sidekiq`   | Background jobs                                          | —                        |
@@ -123,6 +123,25 @@ flox services stop            # stop everything
 ```
 
 All state lives in `.flox/cache/`, which git ignores: the PostgreSQL data, the gems and the corepack cache. To start over from an empty database, stop the services and delete `.flox/cache/postgres`.
+
+### Upgrading from PostgreSQL 14
+
+The environment moved from PostgreSQL 14 to 17 in November 2026, when 14 reached end of life. Upstream's `docker-compose.yml` and CI still use 14, and Mastodon works on both. A cluster created by 14 can't be started by 17: activation prints a warning and the `postgres` service fails to start.
+
+If your local database holds nothing you need, stop the services, delete `.flox/cache/postgres` and start again. `web` recreates and seeds the database.
+
+To keep your data, dump it with PostgreSQL 14 and restore it into 17. Run this from the repo root, with the services stopped:
+
+```sh
+mkdir -p "${TMPDIR:-/tmp}/pg14" && cd "${TMPDIR:-/tmp}/pg14" && flox init -b && flox install postgresql_14 && cd -
+flox activate -d "${TMPDIR:-/tmp}/pg14" -- bash -c 'mkdir -p /tmp/mastodon-postgres && pg_ctl -D .flox/cache/postgres -w -o "-k /tmp/mastodon-postgres -c listen_addresses=" start &&
+  pg_dump -h /tmp/mastodon-postgres -U mastodon -Fc -f mastodon_development.dump mastodon_development; pg_ctl -D .flox/cache/postgres -w stop'
+mv .flox/cache/postgres .flox/cache/postgres-14
+flox activate -- bash -c 'pg_ctl -w -o "-k $DB_HOST -c listen_addresses=" start &&
+  pg_restore -h "$DB_HOST" -U mastodon -d postgres --create mastodon_development.dump; pg_ctl -w stop'
+```
+
+Then delete `mastodon_development.dump` and, once everything works, `.flox/cache/postgres-14`.
 
 ### Platform support
 
