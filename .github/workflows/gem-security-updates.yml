@@ -1,0 +1,81 @@
+name: Gem Security Updates
+on:
+  schedule:
+    # Sundays, the day before the scheduled Bundler Audit run
+    - cron: '0 5 * * 0'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: gem-security-updates
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    if: github.repository == 'justincastilla/mastodon-flox'
+
+    env:
+      BUNDLE_ONLY: development
+      BRANCH: automation/gem-security-updates
+
+    steps:
+      - name: Clone repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: main
+          # CI does not start on its own for pull requests opened with the
+          # default token, so prefer a personal access token if there is one.
+          token: ${{ secrets.GEM_UPDATE_TOKEN || github.token }}
+
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@f9c4492e86def3e644ab32a0ef185eda5b0c20d0 # v1.342.0
+        with:
+          bundler-cache: true
+
+      - name: Update vulnerable gems
+        run: |
+          bin/bundler-audit update
+          bundle exec ruby .github/scripts/update_vulnerable_gems.rb "$RUNNER_TEMP/summary.md"
+
+      - name: Open or update the pull request
+        env:
+          GH_TOKEN: ${{ secrets.GEM_UPDATE_TOKEN || github.token }}
+          HAS_CUSTOM_TOKEN: ${{ secrets.GEM_UPDATE_TOKEN != '' }}
+        run: |
+          if git diff --quiet -- Gemfile.lock; then
+            if [ -f "$RUNNER_TEMP/summary.md" ]; then
+              echo "::error::Vulnerable gems were found but none could be updated."
+              cat "$RUNNER_TEMP/summary.md" >> "$GITHUB_STEP_SUMMARY"
+              exit 1
+            fi
+            echo "No vulnerable gems, nothing to open."
+            exit 0
+          fi
+
+          if [ "$HAS_CUSTOM_TOKEN" != true ]; then
+            printf '\n> [!IMPORTANT]\n> CI does not start on its own for this pull request. Close and reopen it to run the tests.\n' >> "$RUNNER_TEMP/summary.md"
+          fi
+          cat "$RUNNER_TEMP/summary.md" >> "$GITHUB_STEP_SUMMARY"
+
+          number=$(gh pr list --head "$BRANCH" --base main --state open --json number --jq '.[0].number // empty')
+
+          if [ -n "$number" ] && git fetch --quiet --depth=1 origin "$BRANCH" && git diff --quiet FETCH_HEAD -- Gemfile.lock; then
+            echo "Pull request $number already has these updates."
+            exit 0
+          fi
+
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch --quiet -C "$BRANCH"
+          git commit --quiet --message 'Update vulnerable gems (security)' -- Gemfile.lock
+          git push --force origin "$BRANCH"
+
+          if [ -n "$number" ]; then
+            gh pr edit "$number" --body-file "$RUNNER_TEMP/summary.md"
+          else
+            gh pr create --base main --head "$BRANCH" --title 'Security: update vulnerable gems' --body-file "$RUNNER_TEMP/summary.md"
+          fi
