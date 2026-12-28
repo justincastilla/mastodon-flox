@@ -43,9 +43,10 @@ def update_lockfile(dir, gems, *flags)
   end
 end
 
-# `bundle lock` records whichever Bundler version ran it. Keep the original one.
-def restore_bundler_version(dir)
-  pattern = /^BUNDLED WITH\n.*\z/m
+# `bundle lock` rewrites these sections for the versions that ran it. Keep the
+# original ones.
+def restore_tool_versions(dir)
+  pattern = /^(?:RUBY VERSION|BUNDLED WITH)\n.*\z/m
   original = File.read(File.join(ROOT, 'Gemfile.lock'))[pattern]
   path = File.join(dir, 'Gemfile.lock')
   File.write(path, File.read(path).sub(pattern) { original }) if original
@@ -100,7 +101,7 @@ Dir.mktmpdir do |dir|
     remaining = vulnerable_gems(audit(dir))
   end
 
-  restore_bundler_version(dir)
+  restore_tool_versions(dir)
   FileUtils.cp(File.join(dir, 'Gemfile.lock'), File.join(ROOT, 'Gemfile.lock'))
   File.write(summary_file, summary(before, locked_versions(dir), results, remaining))
   puts "Still vulnerable: #{remaining.join(', ')}" if remaining.any?
